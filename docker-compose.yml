@@ -50,6 +50,14 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
     mem_limit: 256m
+    memswap_limit: 256m # sin swap: el limite de memoria es real
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
     depends_on:
       - jarvis
@@ -70,6 +78,14 @@ services:
     ports:
       - "127.0.0.1:9093:9093" # para ver las alertas en el navegador
     mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.2
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9093/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
 
   # Métricas de la máquina: CPU, memoria, disco y red de la VM. Lee /proc y /sys del host en solo lectura;
@@ -93,6 +109,12 @@ services:
     mem_limit: 64m
     memswap_limit: 64m
     cpus: 0.2
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9100/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
 
   # Métricas por contenedor: cuánta CPU y memoria usa cada Jarvis. Así se ve qué cliente consume más
@@ -156,6 +178,13 @@ services:
     mem_limit: 256m
     memswap_limit: 256m
     cpus: 0.5
+    # No publica ningun puerto: la sonda comprueba que el programador del respaldo siga corriendo.
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "programar.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
 
   grafana:
@@ -192,6 +221,13 @@ services:
     # no se notaba porque Docker Desktop le prestaba swap.
     mem_limit: 768m
     memswap_limit: 768m
+    cpus: 0.75
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
     restart: unless-stopped
     depends_on:
       - prometheus
