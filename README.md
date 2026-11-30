@@ -11,9 +11,9 @@ producto en uso. Lo que se publica es la capa de infraestructura, que es lo que 
 | Carpeta | Contenido |
 | --- | --- |
 | `docker/` | Dockerfiles de Jarvis y del panel (construcción en dos etapas, usuario sin privilegios) |
-| `docker-compose.yml` | Los 6 servicios de la demo, con límites de CPU y memoria |
+| `docker-compose.yml` | Los 8 servicios de la demo, con límites de CPU y memoria y sondas de salud |
 | `kubernetes/` | Manifiestos de k3s: Deployment, Service y escalado automático (HPA), más el generador de carga |
-| `monitoring/` | Prometheus, reglas de alerta con sus pruebas, Alertmanager y dos tableros de Grafana |
+| `monitoring/` | Prometheus, 14 reglas de alerta con sus pruebas, Alertmanager y dos tableros de Grafana |
 | `servicio-metricas/` | Colector que lee totales de la base una vez por hora y los expone a Prometheus |
 | `servicio-respaldo/` | Respaldo diario cifrado a Cloud Storage |
 | `scripts/` | Despliegue en Cloud Run y en k3s, publicación del monitoreo, respaldo y restauración |
@@ -23,8 +23,9 @@ producto en uso. Lo que se publica es la capa de infraestructura, que es lo que 
 
 Una máquina virtual **e2-medium** (2 vCPU, 4 GB) en Google Compute Engine, **sin IP pública**:
 
-- **Docker Compose** corre un Jarvis por cliente más Prometheus, Alertmanager, Grafana, el colector de métricas y el
-  respaldo. Cada contenedor tiene límites de memoria y CPU; la VM no tiene swap, así que los límites son reales.
+- **Docker Compose** corre un Jarvis por cliente más Prometheus, Alertmanager, Grafana, node-exporter, cAdvisor, el
+  colector de métricas y el respaldo: **9 contenedores** en marcha. Cada uno tiene límites de memoria y CPU y su
+  sonda de salud; la VM no tiene swap, así que los límites son reales.
 - **k3s** (Kubernetes liviano) corre al lado, con el panel y un **HorizontalPodAutoscaler** de 1 a 3 copias.
 - **Cloud Run** tiene una réplica del panel que escala a cero: es el plan de contingencia en otra nube.
 - La base de datos es **PostgreSQL gestionado (Neon)**, con aislamiento por fila (RLS) por organización.
@@ -84,11 +85,16 @@ ni aquí.
 
 | Prueba | Resultado |
 | --- | --- |
-| Escalado con carga (HPA) | 3 copias a los 60 s |
-| Autocuración de un pod borrado | nueva copia lista en 10 s |
+| Escalado con carga (HPA) | 3 copias a los 68 s |
+| Autocuración de un pod borrado | nueva copia lista en 6 s |
+| Reinicio de un contenedor caído | 5 s |
 | Vuelta al reposo sin carga | 1 copia a los 150 s |
-| Memoria en el pico, con k3s y Docker a la vez | 1.7 GB usados de 4 GB |
-| Respaldo | diario, cifrado, con restauración verificada |
+| Alerta `ExportadorCaido` | se dispara en 2 min 1 s y se resuelve sola en ~30 s |
+| Memoria con los 9 contenedores y k3s | 1 754 MB usados de 3 908 MB |
+| Restauración del respaldo | 75,5 s, con los mismos conteos |
+
+Las pruebas de escalado, autocuración, reinicio, alerta y restauración se midieron el **25/11/2026**; la memoria, el
+**29/11/2026**.
 
 ---
 

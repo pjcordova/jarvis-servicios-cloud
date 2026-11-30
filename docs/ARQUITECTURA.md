@@ -23,14 +23,17 @@ de diseño: obliga a que los límites de memoria de cada contenedor sean reales 
 | Servicio | Memoria | CPU | Por qué |
 | --- | --- | --- | --- |
 | Jarvis (por cliente) | 512 MB | 1.0 | Node con la sesión de voz abierta |
-| Prometheus | 256 MB | — | 15 días de series temporales |
-| Alertmanager | 128 MB | — | Solo agrupa y envía |
+| Prometheus | 256 MB | 0.5 | 15 días de series temporales |
+| Alertmanager | 128 MB | 0.2 | Solo agrupa y envía |
+| node-exporter | 64 MB | 0.2 | CPU, RAM, disco y red de la máquina |
+| cAdvisor | 256 MB | 0.5 | CPU y memoria de cada contenedor |
 | Colector de métricas | 128 MB | 0.25 | Una consulta por hora |
 | Respaldo | 256 MB | 0.5 | `pg_dump` canalizado al cifrador |
-| Grafana | 768 MB | — | Con 512 MB el kernel lo mataba (OOM); es Go, así que además lleva `GOMEMLIMIT` |
+| Grafana | 768 MB | 0.75 | Con 512 MB el kernel lo mataba (OOM); es Go, así que además lleva `GOMEMLIMIT` |
 | k3s | ~650 MB | — | Nodo, servidor de API y el panel |
 
-En el pico, con Docker y k3s a la vez, se midieron **1.7 GB usados de 4 GB**.
+En el pico, con Docker y k3s a la vez, se midieron **1.7 GB usados de 4 GB**. Medición del 29/11/2026, con los
+nueve contenedores en marcha: **1 754 MB usados y 2 154 MB disponibles de 3 908 MB**.
 
 ## 3. Modelo de despliegue
 
@@ -57,8 +60,10 @@ Es **híbrido**, y cada pieza se eligió por una razón:
 
 ## 5. Contenedores y orquestación
 
-**Docker Compose** (`docker-compose.yml`) levanta los 6 servicios. Todos con `restart: unless-stopped`, con límites de
-memoria y CPU, e `init: true` donde corre Node, para que las señales lleguen al proceso y el contenedor cierre limpio.
+**Docker Compose** (`docker-compose.yml`) levanta los 8 servicios; en la VM son **9 contenedores**, porque hay dos
+instancias de Jarvis: la de demostración y la de un cliente. Todos con `restart: unless-stopped`, con límites de
+memoria y CPU, con sonda de salud (`healthcheck`) e `init: true` donde corre Node, para que las señales lleguen al
+proceso y el contenedor cierre limpio.
 
 Las imágenes se fijan con versión exacta (`prom/prometheus:v3.13.5`, `grafana/grafana:13.2.4`): nada de `latest`, para
 que el despliegue sea reproducible.
@@ -75,8 +80,11 @@ Se eligió k3s sobre minikube o kind porque es un Kubernetes completo que cabe e
 
 - **Prometheus** recoge las métricas cada 15 segundos y las guarda 15 días. Descubre el Jarvis de cada cliente leyendo
   archivos de `monitoring/clientes/`, sin reiniciarse.
-- **4 reglas de alerta**, con sus **pruebas** en `monitoring/alertas.test.yml`, que se verifican con
-  `promtool test rules`. Las reglas se prueban como se prueba el código.
+- **14 reglas de alerta** en tres grupos: 4 de aplicación (`JarvisCaido`, `ErroresDeModelo`, `JarvisLento`,
+  `MemoriaAlta`), 6 de infraestructura (`VMCPUAlta`, `VMMemoriaDisponibleBaja`, `VMDiscoLleno`, `ExportadorCaido`,
+  `ContenedorMemoriaAlta`, `ContenedorReiniciandose`) y 4 del servicio (`ServicioSinMetricas`, `PagosPorConfirmar`,
+  `EncargosFallando`, `RespaldoAtrasado`). Con sus **pruebas** en `monitoring/alertas.test.yml`, que se verifican
+  con `promtool test rules`. Las reglas se prueban como se prueba el código.
 - **Alertmanager** agrupa y envía los avisos.
 - **Dos tableros de Grafana** aprovisionados desde archivo, no hechos a mano: uno de la demo y otro del servicio.
 
@@ -89,14 +97,15 @@ Se eligió k3s sobre minikube o kind porque es un Kubernetes completo que cabe e
 | Vertical | Compute Engine | Cambiar el tipo de máquina, con la VM detenida |
 | Por cliente | Docker Compose | Un contenedor por cliente, con su propio límite |
 
-Medido en la VM: con carga, **3 copias a los 60 segundos**; sin carga, vuelve a **1 copia a los 150 segundos**.
+Medido en la VM el 25/11/2026: con carga, **3 copias a los 68 segundos**; sin carga, vuelve a **1 copia a los 150
+segundos**.
 
 ## 8. Resiliencia
 
 | Mecanismo | Estado | Cómo se comprueba |
 | --- | --- | --- |
 | Reinicio automático de contenedores | Implementado | Detener un contenedor y verlo volver |
-| Autocuración de pods | Implementado | Borrar un pod: copia nueva lista en 10 s |
+| Autocuración de pods | Implementado | Borrar un pod: copia nueva lista en 6 s (25/11/2026) |
 | Actualización progresiva y reversión | Implementado | `kubectl rollout undo` |
 | Respaldo diario cifrado | Implementado | Restauración verificada con los mismos conteos |
 | Réplica en otra nube | Implementado | Cloud Run, pendiente de dominio propio para conmutar |
